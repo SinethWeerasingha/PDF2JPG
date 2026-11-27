@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PDF to JPG</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet">
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <style>
+    :root {
+      --table: #e4e8ec; --paper: #ffffff; --ink: #16222d; --muted: #586774;
+      --line: #c3cbd3; --yellow: #ffd43b; --on-yellow: #16222d; --error: #b3261e;
+      --font: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --table:#121920; --paper:#1c2630; --ink:#e8edf1; --muted:#9aa8b4;
+              --line:#34414d; --error:#ff9a90; }
+    }
+    *,*::before,*::after{box-sizing:border-box}
+    [hidden]{display:none !important}
+    body{margin:0;background:var(--table);color:var(--ink);font:400 1rem/1.5 var(--font)}
+    main{max-width:56rem;margin:0 auto;padding:3.5rem 1.5rem 5rem}
+    :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+    h1{margin:0 0 .5rem;font-size:clamp(2.5rem,7vw,4rem);font-weight:800;line-height:1;letter-spacing:-.02em}
+    .lede{margin:0 0 2.25rem;color:var(--muted);max-width:38rem}
+    .notice{margin:0 0 1.5rem;padding:.9rem 1.1rem;background:var(--paper);border:1px solid var(--ink);
+            border-radius:6px;box-shadow:inset 5px 0 0 var(--error)}
+    .drop{--m:var(--ink);--fill:var(--paper);position:relative;display:grid;place-items:center;
+      align-content:center;gap:.35rem;min-height:13rem;padding:2.5rem 2rem;text-align:center;
+      cursor:pointer;background:
+        linear-gradient(var(--m),var(--m)) left 14px top 14px/20px 2px no-repeat,
+        linear-gradient(var(--m),var(--m)) left 14px top 14px/2px 20px no-repeat,
+        linear-gradient(var(--m),var(--m)) right 14px top 14px/20px 2px no-repeat,
+        linear-gradient(var(--m),var(--m)) right 14px top 14px/2px 20px no-repeat,
+        linear-gradient(var(--m),var(--m)) left 14px bottom 14px/20px 2px no-repeat,
+        linear-gradient(var(--m),var(--m)) left 14px bottom 14px/2px 20px no-repeat,
+        linear-gradient(var(--m),var(--m)) right 14px bottom 14px/20px 2px no-repeat,
+        linear-gradient(var(--m),var(--m)) right 14px bottom 14px/2px 20px no-repeat,
+        var(--fill)}
+    .drop.is-compact{min-height:8.5rem;padding:1.75rem 2rem}
+    .drop.is-over{--fill:color-mix(in srgb,var(--yellow) 28%,var(--paper))}
+    .drop.is-disabled{opacity:.5;cursor:not-allowed}
+    .drop:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+    .drop input{position:absolute;inline-size:1px;block-size:1px;opacity:0}
+    .drop-title{font-size:1.5rem;font-weight:700;letter-spacing:-.01em}
+    .drop-sub{color:var(--muted)}
+    .options{display:grid;gap:1.5rem;margin:2rem 0}
+    @media(min-width:40rem){.options{grid-template-columns:1.4fr 1fr;align-items:start}}
+    fieldset{margin:0;padding:0;border:0;min-width:0}
+    legend,.field-label{padding:0;margin-bottom:.5rem;font-weight:600}
+    .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
+    .tile{position:relative;display:block;cursor:pointer}
+    .tile input{position:absolute;opacity:0;inline-size:1px;block-size:1px}
+    .tile-body{display:grid;padding:.7rem .8rem;background:var(--paper);
+      border:1px solid var(--line);border-radius:6px}
+    .tile-main{font-weight:700}.tile-sub{color:var(--muted);font-size:.875rem}
+    .tile input:checked+.tile-body{border-color:var(--ink);box-shadow:inset 0 -4px 0 var(--yellow)}
+    .tile input:focus-visible+.tile-body{outline:3px solid var(--ink);outline-offset:3px}
+    .tile input:disabled+.tile-body{opacity:.55;cursor:not-allowed}
+    .quality-row{display:flex;align-items:center;gap:.9rem;padding-top:.35rem}
+    input[type=range]{flex:1;accent-color:var(--ink);min-width:0}
+    output{min-width:2.5ch;font-weight:700;font-variant-numeric:tabular-nums}
+    .hint{margin:.35rem 0 0;color:var(--muted);font-size:.875rem}
+    .actions{display:flex;align-items:center;gap:.75rem 1rem;flex-wrap:wrap}
+    .btn{display:inline-block;padding:.75rem 1.4rem;font:700 1rem/1.2 var(--font);
+      color:var(--on-yellow);background:var(--yellow);border:2px solid var(--on-yellow);
+      border-radius:6px;cursor:pointer;text-decoration:none}
+    .btn:hover:not(:disabled){filter:brightness(.95)}
+    .btn:disabled{opacity:.45;cursor:not-allowed}
+    .btn.btn-secondary{background:transparent;color:var(--ink);border-color:var(--ink)}
+    .btn.btn-small{padding:.5rem 1rem;font-size:.9375rem}
+    #status{color:var(--muted);overflow-wrap:anywhere}
+    progress{flex:0 1 12rem;block-size:.5rem;accent-color:var(--ink)}
+    .error{margin:1rem 0 0;color:var(--error);font-weight:600}
+    .link{padding:0;font:inherit;font-weight:600;color:var(--ink);background:none;border:0;
+      text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+    .link:disabled{color:var(--muted);text-decoration:none;opacity:.6;cursor:not-allowed}
+    .queue{margin-top:2.5rem}
+    .queue-head{display:flex;justify-content:space-between;align-items:center;
+      gap:.75rem 1rem;flex-wrap:wrap;margin-bottom:1rem}
+    .queue-head h2{margin:0;font-size:1.5rem;letter-spacing:-.01em}
+    .queue-tools{display:flex;align-items:center;gap:1.25rem;flex-wrap:wrap}
+
+    /* New: folder-structure toggle */
+    .structure-toggle{
+      display:inline-flex;align-items:center;gap:.45rem;
+      padding:.45rem .7rem;
+      font-size:.9375rem;font-weight:600;
+      background:var(--paper);border:1px solid var(--line);border-radius:6px;
+      cursor:pointer;user-select:none;
+    }
+    .structure-toggle input{
+      inline-size:1.15rem;block-size:1.15rem;
+      accent-color:var(--ink);cursor:pointer;margin:0;
+    }
+    .structure-toggle:has(input:checked){
+      border-color:var(--ink);
+      box-shadow:inset 0 -3px 0 var(--yellow);
+    }
+    .structure-toggle:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+
+    .files{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
+    .file{background:var(--paper);border:1px solid var(--line);border-radius:6px}
+    .file[data-state=converting]{border-color:var(--ink);box-shadow:inset 5px 0 0 var(--yellow)}
+    .file-row{display:flex;justify-content:space-between;align-items:center;
+      gap:.5rem 1.5rem;flex-wrap:wrap;padding:.8rem 1rem}
+    .file-info{flex:1 1 14rem;min-width:0}
+    .file-name{display:block;font-weight:600;overflow-wrap:anywhere}
+    .file-detail{display:flex;gap:.15rem 1rem;flex-wrap:wrap;font-size:.9375rem;color:var(--muted)}
+    .file[data-state=error] .file-status{color:var(--error);font-weight:600}
+    .file-actions{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+    .file-actions a.link{color:var(--ink)}
+    .pages{padding:.25rem 1rem 1.1rem}
+    .grid{list-style:none;margin:0;padding:0;display:grid;gap:1.25rem 1rem;
+      grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))}
+    .frame{display:grid;aspect-ratio:3/4;background:var(--table);
+      border:1px solid var(--line);border-radius:2px}
+    .frame img{inline-size:100%;block-size:100%;object-fit:contain;padding:6px}
+    .caption{display:flex;justify-content:space-between;align-items:baseline;margin-top:.4rem;font-size:.9375rem}
+    .caption a{color:var(--ink);font-weight:600;text-underline-offset:3px}
+    @media(prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important}}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PDF to JPG</h1>
+    <p class="lede">Turn every page of one or more PDFs into JPG images. Everything runs in your browser — no files are uploaded.</p>
+
+    <div class="notice" id="offline" role="alert" hidden>
+      <strong>The PDF engine didn’t load.</strong>
+      Check your internet connection (or an ad-blocker) and reload the page.
+    </div>
+
+    <form id="form" novalidate>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="application/pdf,.pdf" multiple>
+        <span class="drop-title">Drop PDFs here</span>
+        <span class="drop-sub" id="drop-sub">or click to choose files</span>
+      </label>
+
+      <div class="options">
+        <fieldset>
+          <legend>Resolution</legend>
+          <div class="tiles">
+            <label class="tile"><input type="radio" name="dpi" value="72">
+              <span class="tile-body"><span class="tile-main">72 dpi</span><span class="tile-sub">Screen</span></span></label>
+            <label class="tile"><input type="radio" name="dpi" value="150" checked>
+              <span class="tile-body"><span class="tile-main">150 dpi</span><span class="tile-sub">Standard</span></span></label>
+            <label class="tile"><input type="radio" name="dpi" value="300">
+              <span class="tile-body"><span class="tile-main">300 dpi</span><span class="tile-sub">Print</span></span></label>
+          </div>
+        </fieldset>
+
+        <div>
+          <label class="field-label" for="quality">JPG quality</label>
+          <div class="quality-row">
+            <input type="range" id="quality" min="50" max="100" step="5" value="90">
+            <output id="quality-out" for="quality">90</output>
+          </div>
+          <p class="hint">Higher quality means larger files.</p>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn" id="go" type="submit" disabled>Convert to JPG</button>
+        <button class="btn btn-secondary" id="stop" type="button" hidden>Stop after this file</button>
+        <progress id="progress" value="0" max="1" hidden aria-label="Conversion progress"></progress>
+        <span id="status" role="status" aria-live="polite"></span>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
+    </form>
+
+    <section class="queue" id="queue" hidden aria-labelledby="queue-title">
+      <div class="queue-head">
+        <h2 id="queue-title">Files</h2>
+        <div class="queue-tools">
+          <label class="structure-toggle" id="structure-toggle" hidden
+                 title="Checked: all JPGs go into one folder. Unchecked: each PDF gets its own folder.">
+            <input type="checkbox" id="flat-structure">
+            <span>Single folder for all</span>
+          </label>
+          <a class="btn btn-small" id="zip-all" href="#" download="pdf-to-jpg.zip" hidden>Download all (ZIP)</a>
+          <button class="link" id="clear" type="button">Clear list</button>
+        </div>
+      </div>
+      <ul class="files" id="files"></ul>
+    </section>
+  </main>
+
+  <template id="row-tpl">
+    <li class="file">
+      <div class="file-row">
+        <div class="file-info">
+          <span class="file-name"></span>
+          <span class="file-detail"><span class="file-size"></span><span class="file-status"></span></span>
+        </div>
+        <div class="file-actions">
+          <a class="link zip" href="#" hidden>Download ZIP</a>
+          <button class="link toggle" type="button" aria-expanded="false" hidden>Show pages</button>
+          <button class="link remove" type="button">Remove</button>
+        </div>
+      </div>
+      <div class="pages" hidden><ul class="grid"></ul></div>
+    </li>
+  </template>
+
+  <script>
+    /* ------------------------------------------------------------------ *
+     *  PDF-to-JPG — fully client-side. No backend, works on GitHub Pages. *
+     * ------------------------------------------------------------------ */
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const MAX_MB = 50;
+    const MAX_FILES = 50;
+    const MAX_PAGES = 100;
+    const MAX_PIXELS = 40_000_000;
+    const MAX_NAME_CHARS = 50;
+
+    const $ = (s) => document.querySelector(s);
+
+    const form = $('#form'), drop = $('#drop'), input = $('#file');
+    const go = $('#go'), stopBtn = $('#stop'), progress = $('#progress');
+    const statusEl = $('#status'), errorEl = $('#error');
+    const queue = $('#queue'), list = $('#files'), queueTitle = $('#queue-title');
+    const zipAll = $('#zip-all'), clearBtn = $('#clear'), rowTpl = $('#row-tpl');
+    const quality = $('#quality'), qualityOut = $('#quality-out');
+    const dropSub = $('#drop-sub'), offlineNotice = $('#offline');
+    const structureToggle = $('#structure-toggle'), flatStructure = $('#flat-structure');
+
+    let offline = false;
+    let items = [];
+    let running = false;
+    let stopRequested = false;
+    let nextId = 1;
+
+    /* ---------- helpers ---------- */
+
+    function formatSize(bytes) {
+      return bytes < 1024 * 1024
+        ? Math.max(1, Math.round(bytes / 1024)) + ' KB'
+        : (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+    function plural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}`; }
+    function showError(msg) { errorEl.textContent = msg; errorEl.hidden = !msg; }
+    function shortStem(name) {
+      const base = name
+        .replace(/\.pdf$/i, '')
+        .replace(/[^\w.\-]+/g, '_')
+        .replace(/^[._-]+|[._-]+$/g, '')
+        .slice(0, MAX_NAME_CHARS);
+      return base || 'document';
+    }
+    function uniqueFolder(stem) {
+      const used = new Set(items.filter((i) => i.folder).map((i) => i.folder));
+      if (!used.has(stem)) return stem;
+      let n = 2;
+      while (used.has(`${stem}-${n}`)) n++;
+      return `${stem}-${n}`;
+    }
+    function triggerDownload(url, name) {
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }
+    function pdfErrorMessage(err) {
+      if (err && (err.name === 'PasswordException' || /password/i.test(err.message || ''))) {
+        return 'This PDF is password-protected. Remove the password and try again.';
+      }
+      return 'That file couldn’t be read as a PDF.';
+    }
+
+    /* ---------- adding files ---------- */
+
+    function addFiles(fileList) {
+      if (running || offline) return;
+      const skipped = [];
+      for (const file of fileList) {
+        const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+        if (!isPdf) { skipped.push(`${file.name} (not a PDF)`); continue; }
+        if (file.size > MAX_MB * 1024 * 1024) { skipped.push(`${file.name} (over ${MAX_MB} MB)`); continue; }
+        const dup = items.some((i) =>
+          i.file.name === file.name && i.file.size === file.size &&
+          i.file.lastModified === file.lastModified);
+        if (dup) continue;
+        if (items.length >= MAX_FILES) { skipped.push(`${file.name} (limit is ${MAX_FILES} files)`); continue; }
+
+        const item = { id: nextId++, file, state: 'queued', pages: [], folder: null, stem: null, error: '', gridBuilt: false };
+        item.el = createRow(item);
+        items.push(item);
+        list.append(item.el);
+      }
+      if (skipped.length) {
+        const shown = skipped.slice(0, 3).join(', ');
+        const more = skipped.length > 3 ? `, and ${skipped.length - 3} more` : '';
+        showError(`Skipped ${plural(skipped.length, 'file')}: ${shown}${more}.`);
+      } else {
+        showError('');
+      }
+      statusEl.textContent = '';
+      refresh();
+    }
+
+    input.addEventListener('change', () => { addFiles(input.files); input.value = ''; });
+    quality.addEventListener('input', () => { qualityOut.textContent = quality.value; });
+
+    ['dragenter', 'dragover'].forEach((type) =>
+      drop.addEventListener(type, (e) => {
+        e.preventDefault();
+        if (!running && !offline) drop.classList.add('is-over');
+      }));
+    ['dragleave', 'drop'].forEach((type) =>
+      drop.addEventListener(type, () => drop.classList.remove('is-over')));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
+    ['dragover', 'drop'].forEach((type) =>
+      window.addEventListener(type, (e) => e.preventDefault()));
+
+    /* ---------- rows ---------- */
+
+    function createRow(item) {
+      const el = rowTpl.content.firstElementChild.cloneNode(true);
+      el.querySelector('.file-name').textContent = item.file.name;
+      el.querySelector('.file-size').textContent = formatSize(item.file.size);
+      el.querySelector('.remove').addEventListener('click', () => removeItem(item));
+      el.querySelector('.toggle').addEventListener('click', () => {
+        const expanded = el.querySelector('.toggle').getAttribute('aria-expanded') !== 'true';
+        setExpanded(item, expanded);
+      });
+      el.querySelector('.zip').addEventListener('click', async (e) => {
+        e.preventDefault();
+        const link = el.querySelector('.zip');
+        if (link.dataset.busy) return;
+        link.dataset.busy = '1';
+        const label = link.textContent;
+        link.textContent = 'Zipping…';
+        try {
+          const { url, name } = await buildItemZip(item);
+          triggerDownload(url, name);
+          setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        } finally {
+          link.textContent = label;
+          delete link.dataset.busy;
+        }
+      });
+      return el;
+    }
+
+    function updateRow(item) {
+      const el = item.el;
+      el.dataset.state = item.state;
+      const labels = {
+        queued: 'Waiting',
+        converting: 'Converting…',
+        done: plural(item.pages.length, 'page'),
+        error: item.error,
+      };
+      el.querySelector('.file-status').textContent = labels[item.state];
+      el.querySelector('.zip').hidden = item.state !== 'done';
+      el.querySelector('.toggle').hidden = item.state !== 'done';
+      el.querySelector('.remove').disabled = running;
+      if (item.state !== 'done') el.querySelector('.pages').hidden = true;
+    }
+
+    function setExpanded(item, expanded) {
+      const toggle = item.el.querySelector('.toggle');
+      if (expanded && !item.gridBuilt) buildGrid(item);
+      item.el.querySelector('.pages').hidden = !expanded;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Hide pages' : 'Show pages';
+    }
+
+    function buildGrid(item) {
+      const grid = item.el.querySelector('.grid');
+      grid.replaceChildren(...item.pages.map((page, index) => {
+        const li = document.createElement('li');
+        const frame = document.createElement('div');
+        frame.className = 'frame';
+        const img = document.createElement('img');
+        img.src = page.thumb;
+        img.alt = `Page ${index + 1} of ${item.file.name}`;
+        img.loading = 'lazy';
+        frame.append(img);
+        const caption = document.createElement('div');
+        caption.className = 'caption';
+        const label = document.createElement('span');
+        label.textContent = `Page ${index + 1}`;
+        const link = document.createElement('a');
+        link.href = page.url;
+        link.setAttribute('download', page.name);
+        link.textContent = 'Download';
+        link.setAttribute('aria-label', `Download page ${index + 1} of ${item.file.name}`);
+        caption.append(label, link);
+        li.append(frame, caption);
+        return li;
+      }));
+      item.gridBuilt = true;
+    }
+
+    function revokePages(item) {
+      for (const p of item.pages) {
+        if (p.url) URL.revokeObjectURL(p.url);
+        if (p.thumb) URL.revokeObjectURL(p.thumb);
+      }
+    }
+
+    function resetItem(item) {
+      revokePages(item);
+      Object.assign(item, { state: 'queued', pages: [], folder: null, stem: null, error: '', gridBuilt: false });
+      item.el.querySelector('.grid').replaceChildren();
+      const toggle = item.el.querySelector('.toggle');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.textContent = 'Show pages';
+    }
+
+    function removeItem(item) {
+      if (running) return;
+      revokePages(item);
+      items = items.filter((i) => i !== item);
+      item.el.remove();
+      if (!items.length) clearList();
+      else refresh();
+    }
+
+    function clearList() {
+      if (running) return;
+      for (const i of items) revokePages(i);
+      items = [];
+      list.replaceChildren();
+      statusEl.textContent = '';
+      showError('');
+      refresh();
+    }
+    clearBtn.addEventListener('click', clearList);
+
+    /* ---------- whole-page state ---------- */
+
+    function refresh() {
+      const todo = items.filter((i) => ['queued', 'error', 'converting'].includes(i.state)).length;
+      const done = items.filter((i) => i.state === 'done');
+      const showStructure = done.length >= 2;
+
+      queue.hidden = items.length === 0;
+      queueTitle.textContent = plural(items.length, 'file');
+
+      go.disabled = running || todo === 0;
+      go.textContent = todo > 1 ? `Convert ${todo} files` : 'Convert to JPG';
+      stopBtn.hidden = !running;
+
+      form.querySelectorAll('.options input').forEach((el) => { el.disabled = running; });
+      input.disabled = running || offline;
+      drop.classList.toggle('is-disabled', running || offline);
+      drop.classList.toggle('is-compact', items.length > 0);
+      clearBtn.disabled = running;
+
+      zipAll.hidden = !showStructure;
+      structureToggle.hidden = !showStructure;
+
+      items.forEach(updateRow);
+    }
+
+    /* ---------- bulk ZIP, structure-aware ---------- */
+
+    zipAll.addEventListener('click', async (e) => {
+      e.preventDefault();
+      if (zipAll.dataset.busy) return;
+      zipAll.dataset.busy = '1';
+      const label = zipAll.textContent;
+      zipAll.textContent = 'Building ZIP…';
+      try {
+        const zip = new JSZip();
+        const single = flatStructure.checked;   // "Single folder for all" ticked?
+
+        for (const item of items) {
+          if (item.state !== 'done') continue;
+          for (const p of item.pages) {
+            if (single) {
+              // Flat: one folder (the ZIP root) holds every page,
+              // prefixed with the unique per-PDF folder so names never collide.
+              zip.file(`${item.folder}-${p.suffix}`, p.blob);
+            } else {
+              // Folder per PDF (current default behavior).
+              zip.folder(item.folder).file(p.name, p.blob);
+            }
+          }
+        }
+
+        const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+        const url = URL.createObjectURL(blob);
+        triggerDownload(url, 'pdf-to-jpg.zip');
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      } catch (err) {
+        showError('Could not build the ZIP: ' + err.message);
+      } finally {
+        zipAll.textContent = label;
+        delete zipAll.dataset.busy;
+      }
+    });
+
+    /* ---------- conversion (client-side) ---------- */
+
+    async function renderPdf(item, dpi, jpgQuality) {
+      const data = await item.file.arrayBuffer();
+      let pdf;
+      try {
+        pdf = await pdfjsLib.getDocument({ data }).promise;
+      } catch (err) {
+        throw new Error(pdfErrorMessage(err));
+      }
+
+      try {
+        if (!pdf.numPages) throw new Error('This PDF has no pages.');
+        if (pdf.numPages > MAX_PAGES) {
+          throw new Error(`This PDF has ${pdf.numPages} pages. The limit is ${MAX_PAGES}.`);
+        }
+
+        const pad = Math.max(3, String(pdf.numPages).length);
+        const stem = shortStem(item.file.name);
+        const pages = [];
+
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const base = page.getViewport({ scale: 1 });
+
+          let scale = dpi / 72;
+          if (base.width * scale * base.height * scale > MAX_PIXELS) {
+            scale = Math.sqrt(MAX_PIXELS / (base.width * base.height));
+          }
+          const viewport = page.getViewport({ scale });
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.floor(viewport.width));
+          canvas.height = Math.max(1, Math.floor(viewport.height));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          await page.render({ canvasContext: ctx, viewport }).promise;
+
+          const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', jpgQuality / 100));
+
+          const tw = 480, th = 640;
+          const s = Math.min(tw / canvas.width, th / canvas.height, 1);
+          const thumb = document.createElement('canvas');
+          thumb.width = Math.max(1, Math.round(canvas.width * s));
+          thumb.height = Math.max(1, Math.round(canvas.height * s));
+          thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height);
+          const thumbBlob = await new Promise((r) => thumb.toBlob(r, 'image/jpeg', 0.8));
+
+          const suffix = `page-${String(i).padStart(pad, '0')}.jpg`;
+          const name = `${stem}-${suffix}`;
+          pages.push({
+            name,
+            suffix,        // used for flat-mode bulk ZIP naming
+            blob,
+            url: URL.createObjectURL(blob),
+            thumb: URL.createObjectURL(thumbBlob),
+          });
+
+          page.cleanup();
+        }
+        return { pages, stem };
+      } finally {
+        pdf.destroy?.();
+      }
+    }
+
+    async function buildItemZip(item) {
+      // Per-file ZIP: pages at the ZIP root (matches the original Flask app).
+      const zip = new JSZip();
+      for (const p of item.pages) zip.file(p.name, p.blob);
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+      return { url: URL.createObjectURL(blob), name: `${item.folder}-jpg.zip` };
+    }
+
+    async function run() {
+      const todo = items.filter((i) => i.state === 'queued' || i.state === 'error');
+      if (!todo.length || running) return;
+
+      running = true;
+      stopRequested = false;
+      showError('');
+      progress.max = todo.length;
+      progress.value = 0;
+      progress.hidden = false;
+      refresh();
+
+      const dpi = Number(form.elements.dpi.value);
+      const jpgQuality = Number(quality.value);
+
+      let converted = 0, failed = 0, processed = 0;
+
+      for (const item of todo) {
+        if (stopRequested) break;
+        statusEl.textContent = `Converting ${processed + 1} of ${todo.length}: ${item.file.name}`;
+        item.state = 'converting';
+        item.error = '';
+        refresh();
+
+        try {
+          const { pages, stem } = await renderPdf(item, dpi, jpgQuality);
+          item.stem = stem;
+          item.folder = uniqueFolder(stem);
+          item.pages = pages;
+          item.state = 'done';
+          converted++;
+          refresh();
+          if (items.length === 1) setExpanded(item, true);
+        } catch (err) {
+          item.state = 'error';
+          item.error = err.message || 'Conversion failed.';
+          failed++;
+        }
+        processed++;
+        progress.value = processed;
+        refresh();
+        await new Promise((r) => setTimeout(r, 0));  // let the UI paint
+      }
+
+      const waiting = items.filter((i) => i.state === 'queued').length;
+      const stoppedEarly = stopRequested && waiting > 0;
+      let summary = `${stoppedEarly ? 'Stopped' : 'Done'}. ${converted} converted`;
+      if (failed) summary += `, ${failed} failed`;
+      if (stoppedEarly) summary += `, ${waiting} still waiting`;
+      statusEl.textContent = summary + '.';
+
+      running = false;
+      stopRequested = false;
+      stopBtn.disabled = false;
+      stopBtn.textContent = 'Stop after this file';
+      progress.hidden = true;
+      refresh();
+    }
+
+    form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
+    stopBtn.addEventListener('click', () => {
+      stopRequested = true;
+      stopBtn.disabled = true;
+      stopBtn.textContent = 'Stopping…';
+    });
+
+    /* ---------- startup ---------- */
+
+    async function init() {
+      if (typeof pdfjsLib === 'undefined' || typeof JSZip === 'undefined') {
+        offline = true;
+        offlineNotice.hidden = false;
+      } else {
+        dropSub.textContent = `or click to choose files (up to ${MAX_FILES} files, ${MAX_MB} MB each)`;
+      }
+      refresh();
+    }
+    init();
+  </script>
+</body>
+</html>
